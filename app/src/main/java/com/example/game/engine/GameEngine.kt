@@ -8,12 +8,16 @@ import com.example.game.model.ContractKind
 import com.example.game.model.DriverId
 import com.example.game.model.FloatingText
 import com.example.game.model.HudSnapshot
+import com.example.game.model.NpcEntity
+import com.example.game.model.NpcRole
 import com.example.game.model.OverlayOutcome
 import com.example.game.model.PaintSwatches
 import com.example.game.model.Particle
 import com.example.game.model.PatrolSpec
 import com.example.game.model.PersistentProgress
 import com.example.game.model.PickupItem
+import com.example.game.model.PoliceHelicopter
+import com.example.game.model.RadioStation
 import com.example.game.model.ShockwaveRing
 import com.example.game.model.SkidMark
 import com.example.game.model.VehicleCatalog
@@ -58,11 +62,13 @@ class GameEngine(
 
     // World entities
     val vehicles = ArrayList<VehicleEntity>(40)
+    val npcs = ArrayList<NpcEntity>(40)
+    val heli = PoliceHelicopter()
     val pickups: MutableList<PickupItem> = SolanaCityMap.createInitialPickups()
-    val particles = Array(180) { Particle() }
-    val skidMarks = Array(260) { SkidMark() }
-    val shockwaves = Array(8) { ShockwaveRing() }
-    val floatingTexts = Array(24) { FloatingText() }
+    val particles = Array(220) { Particle() }
+    val skidMarks = Array(280) { SkidMark() }
+    val shockwaves = Array(10) { ShockwaveRing() }
+    val floatingTexts = Array(28) { FloatingText() }
 
     private var particleCursor = 0
     private var skidCursor = 0
@@ -89,9 +95,24 @@ class GameEngine(
     // Meters & timers
     var nitro = 100f
         private set
+    var playerHealth = 100f
+        private set
+    var playerArmor = 100f
+        private set
     var empCooldown = 0f
         private set
     private val empMaxCooldown = 9f
+    var smokeCooldown = 0f
+        private set
+    private val smokeMaxCooldown = 11f
+    var smokeHideTimer = 0f
+        private set
+    private var speedFlashAlpha = 0f
+    private var speedTrapCooldown = 0f
+    var radioStation: RadioStation = RadioStation.SOLANA_FM
+        private set
+    var gpsWaypoint: Pair<Float, Float>? = null
+        private set
     var heatStars = 0
         private set
     private var heatPoints = 0f
@@ -151,6 +172,9 @@ class GameEngine(
 
     fun startFreshSession(startJob: ContractDef? = null) {
         vehicles.clear()
+        npcs.clear()
+        npcs.addAll(SolanaCityMap.createInitialNpcs())
+        heli.active = false
         particles.forEach { it.active = false }
         skidMarks.forEach { it.active = false }
         shockwaves.forEach { it.active = false }
@@ -164,11 +188,18 @@ class GameEngine(
         playerAngle = (-PI / 2).toFloat()
         camX = playerX
         camY = playerY
-        camZoom = 0.95f
+        camZoom = 0.96f
         shakeMag = 0f
 
         nitro = 100f
+        playerHealth = 100f
+        playerArmor = 100f
         empCooldown = 0f
+        smokeCooldown = 0f
+        smokeHideTimer = 0f
+        speedFlashAlpha = 0f
+        speedTrapCooldown = 0f
+        gpsWaypoint = null
         heatStars = 0
         heatPoints = 0f
         outOfSightTimer = 0f
@@ -181,6 +212,7 @@ class GameEngine(
         overlay = OverlayOutcome.NONE
         toastText = null
         toastTimer = 0f
+        audio.setRadio(radioStation)
 
         // Spawn player's chosen ride from Garage
         val chosenSpec = VehicleCatalog.firstOrNull { it.id == progress.selectedVehicleId } ?: VehicleCatalog.first()
@@ -388,11 +420,68 @@ class GameEngine(
         rebuildHud()
     }
 
+    fun honkHorn() {
+        if (overlay != OverlayOutcome.NONE) return
+        audio.playHorn()
+        spawnShockwave(playerX, playerY, 160f, SunsetAmber)
+        onHaptic(false)
+        // Alert nearby pedestrians and nudge traffic
+        for (npc in npcs) {
+            if (npc.role == NpcRole.OFFICER) continue
+            if (hypot(npc.x - playerX, npc.y - playerY) < 240f) {
+                npc.panickedTimer = 2.6f
+            }
+        }
+        for (v in vehicles) {
+            if (v !== activeVehicle && v.isTraffic && hypot(v.x - playerX, v.y - playerY) < 180f) {
+                v.speed = (v.speed * 0.4f).coerceAtLeast(30f)
+            }
+        }
+    }
+
+    fun triggerSmokeScreen() {
+        if (overlay != OverlayOutcome.NONE || smokeCooldown > 0f) return
+        smokeCooldown = smokeMaxCooldown
+        smokeHideTimer = 4.5f
+        audio.playSmoke()
+        onHaptic(false)
+        spawnBurst(playerX, playerY, 26, Color(0xFFDAD5CE), 160f, 14f)
+        spawnShockwave(playerX, playerY, 190f, Color(0xFFEAE6DF))
+        for (v in vehicles) {
+            if (v.isPatrol && hypot(v.x - playerX, v.y - playerY) < 340f) {
+                v.stunnedTimer = maxOf(v.stunnedTimer, 2.4f)
+            }
+        }
+        showToast("SMOKE DEPLOYED • STEALTH", IvoryLight, 1.8f)
+        rebuildHud()
+    }
+
+    fun setRadioStation(station: RadioStation) {
+        radioStation = station
+        audio.setRadio(station)
+        showToast(station.displayName, station.accent, 1.4f)
+        rebuildHud()
+    }
+
+    fun setGpsWaypoint(x: Float, y: Float, label: String = "GPS PIN") {
+        gpsWaypoint = x to y
+        showToast("ROUTE: $label", ElectricTurquoise, 1.8f)
+        audio.playPickup()
+        rebuildHud()
+    }
+
+    fun clearGpsWaypoint() {
+        gpsWaypoint = null
+        rebuildHud()
+    }
+
     fun activeJobTarget(): Pair<Float, Float>? {
-        val job = activeJob ?: return null
-        if (job.def.kind == ContractKind.HEAT_SURVIVAL) return null
-        val cp = job.def.checkpoints.getOrNull(job.checkpointIndex) ?: return null
-        return cp.x to cp.y
+        val job = activeJob
+        if (job != null && job.def.kind != ContractKind.HEAT_SURVIVAL) {
+            val cp = job.def.checkpoints.getOrNull(job.checkpointIndex)
+            if (cp != null) return cp.x to cp.y
+        }
+        return gpsWaypoint
     }
 
     fun step(rawDt: Float) {
@@ -409,6 +498,15 @@ class GameEngine(
             if (toastTimer <= 0f) toastText = null
         }
         if (empCooldown > 0f) empCooldown = (empCooldown - dt).coerceAtLeast(0f)
+        if (smokeCooldown > 0f) smokeCooldown = (smokeCooldown - dt).coerceAtLeast(0f)
+        if (smokeHideTimer > 0f) {
+            smokeHideTimer = (smokeHideTimer - dt).coerceAtLeast(0f)
+            if (Random.nextFloat() < 0.35f) {
+                spawnParticle(playerX + jitter(18f), playerY + jitter(18f), jitter(20f), jitter(20f), 11f, 0.7f, Color(0xFFD5D1C8), 16f)
+            }
+        }
+        if (speedFlashAlpha > 0f) speedFlashAlpha = (speedFlashAlpha - dt * 2.4f).coerceAtLeast(0f)
+        if (speedTrapCooldown > 0f) speedTrapCooldown = (speedTrapCooldown - dt).coerceAtLeast(0f)
         if (repairBayCooldown > 0f) repairBayCooldown -= dt
         if (stuntRampCooldown > 0f) stuntRampCooldown -= dt
 
@@ -420,18 +518,30 @@ class GameEngine(
             updatePlayerOnFoot(dt)
         }
 
-        // Update traffic & patrol vehicles
+        // Update traffic, patrols, citizens, foot officers, helicopter
         updateOtherVehicles(dt)
+        updateNpcs(dt)
+        updateHelicopter(dt)
         resolveVehicleToVehicleCollisions()
 
         // Heat & patrol spawning
         updateHeatAndPatrols(dt)
 
-        // Pickups, repair bays, stunt ramps, contract progression
+        // Pickups, repair bays, stunt ramps, speed traps, contract progression
         updatePickups(dt)
         updateRepairBays()
         updateStuntRamps()
+        updateSpeedTraps()
         updateActiveJob(dt)
+
+        // Clear custom GPS when reached
+        gpsWaypoint?.let { (gx, gy) ->
+            if (hypot(gx - playerX, gy - playerY) < 90f) {
+                gpsWaypoint = null
+                showToast("ARRIVED AT DESTINATION", PalmEmerald, 1.8f)
+                audio.playPickup()
+            }
+        }
 
         // FX updates
         updateParticles(dt)
@@ -1167,6 +1277,106 @@ class GameEngine(
         ft.life = 1.25f; ft.maxLife = 1.25f
     }
 
+    private fun updateNpcs(dt: Float) {
+        for (npc in npcs) {
+            val dPlayer = hypot(npc.x - playerX, npc.y - playerY)
+            if (npc.panickedTimer > 0f) npc.panickedTimer -= dt
+
+            // React safely if player speeds close
+            if (npc.role != NpcRole.OFFICER && dPlayer < 130f && playerSpeed > 110f) {
+                npc.panickedTimer = 2.2f
+            }
+
+            if (npc.role == NpcRole.OFFICER && heatStars > 0 && smokeHideTimer <= 0f && dPlayer < 420f) {
+                // Officer jogs toward wanted player
+                val a = atan2(playerY - npc.y, playerX - npc.x)
+                npc.angle = a
+                val spd = 128f
+                npc.x += cos(a) * spd * dt
+                npc.y += sin(a) * spd * dt
+                npc.walkPhase += dt * 11f
+            } else if (npc.panickedTimer > 0f && dPlayer > 1f) {
+                // Jog away from approaching vehicle
+                val a = atan2(npc.y - playerY, npc.x - playerX)
+                npc.angle = a
+                val spd = 138f
+                npc.x += cos(a) * spd * dt
+                npc.y += sin(a) * spd * dt
+                npc.walkPhase += dt * 13f
+            } else {
+                // Casual patrol along sidewalk between home & target
+                val tx = npc.targetX
+                val ty = npc.targetY
+                val dist = hypot(tx - npc.x, ty - npc.y)
+                if (dist < 18f) {
+                    val tmpX = npc.homeX
+                    val tmpY = npc.homeY
+                    npc.homeX = npc.targetX
+                    npc.homeY = npc.targetY
+                    npc.targetX = tmpX
+                    npc.targetY = tmpY
+                } else {
+                    val a = atan2(ty - npc.y, tx - npc.x)
+                    npc.angle = a
+                    npc.x += cos(a) * npc.speed * dt
+                    npc.y += sin(a) * npc.speed * dt
+                    npc.walkPhase += dt * (npc.speed * 0.14f)
+                }
+            }
+
+            if (SolanaCityMap.resolveCollision(npc.x, npc.y, 12f, collisionOut)) {
+                npc.x = collisionOut[0]
+                npc.y = collisionOut[1]
+            }
+        }
+    }
+
+    private fun updateHelicopter(dt: Float) {
+        val wantHeli = heatStars >= 3
+        if (!wantHeli) {
+            heli.active = false
+            return
+        }
+        if (!heli.active) {
+            heli.active = true
+            heli.x = playerX + 520f
+            heli.y = playerY - 420f
+            showToast("AIR PATROL DISPATCHED!", AlertRedColor, 2.2f)
+        }
+        heli.rotorPhase += dt * 28f
+        heli.orbitPhase += dt * 0.55f
+        val orbitR = if (smokeHideTimer > 0f) 360f else 210f
+        val targetX = playerX + cos(heli.orbitPhase) * orbitR
+        val targetY = playerY + sin(heli.orbitPhase) * orbitR
+        val dx = targetX - heli.x
+        val dy = targetY - heli.y
+        heli.x += dx * (1.8f * dt).coerceAtMost(1f)
+        heli.y += dy * (1.8f * dt).coerceAtMost(1f)
+        heli.angle = atan2(playerY - heli.y, playerX - heli.x)
+        // Spotlight tracks player unless smoke screen is active
+        val spotTargetX = if (smokeHideTimer > 0f) playerX + cos(heli.orbitPhase * 2f) * 160f else playerX
+        val spotTargetY = if (smokeHideTimer > 0f) playerY + sin(heli.orbitPhase * 2f) * 160f else playerY
+        heli.spotlightX += (spotTargetX - heli.spotlightX) * (3.2f * dt).coerceAtMost(1f)
+        heli.spotlightY += (spotTargetY - heli.spotlightY) * (3.2f * dt).coerceAtMost(1f)
+    }
+
+    private fun updateSpeedTraps() {
+        if (speedTrapCooldown > 0f || activeVehicle == null) return
+        for (trap in SolanaCityMap.speedTraps) {
+            if (hypot(trap.x - playerX, trap.y - playerY) < 62f && lastSpeedMph >= trap.minMph) {
+                speedTrapCooldown = 6f
+                speedFlashAlpha = 0.85f
+                audio.playSpeedFlash()
+                onHaptic(false)
+                val bonus = 150 + (lastSpeedMph - trap.minMph) * 5
+                addCash(bonus, trap.x, trap.y - 36f, "${lastSpeedMph} MPH +$$bonus", SunsetAmber)
+                addHeat(38f)
+                showToast("SPEED TRAP: ${trap.name}", SunsetAmber, 1.8f)
+                return
+            }
+        }
+    }
+
     private fun rebuildHud() {
         val car = activeVehicle
         val armorBonus = 1f + (progress.armorLevel - 1) * 0.25f
@@ -1189,6 +1399,7 @@ class GameEngine(
             job.def.kind == ContractKind.HEAT_SURVIVAL -> "${heatStars}★ HEAT"
             else -> "${job.checkpointIndex + 1}/${job.def.checkpoints.size}"
         }
+        val gpsDist = gpsWaypoint?.let { (gx, gy) -> (hypot(gx - playerX, gy - playerY) * 0.45f).toInt() } ?: 0
 
         hudSnapshot = HudSnapshot(
             cash = progress.cash,
@@ -1197,16 +1408,23 @@ class GameEngine(
             inVehicle = car != null,
             vehicleName = car?.spec?.name ?: progress.selectedDriver.displayName,
             vehicleHealthRatio = healthRatio,
+            playerHealthRatio = (playerHealth / 100f).coerceIn(0f, 1f),
+            playerArmorRatio = (playerArmor / 100f).coerceIn(0f, 1f),
             nitroRatio = (nitro / 100f).coerceIn(0f, 1f),
             empReadyRatio = (1f - empCooldown / empMaxCooldown).coerceIn(0f, 1f),
+            smokeReadyRatio = (1f - smokeCooldown / smokeMaxCooldown).coerceIn(0f, 1f),
             heatStars = heatStars,
             heatCoolingProgress = (outOfSightTimer / 9.5f).coerceIn(0f, 1f),
+            heliActive = heli.active,
             nearVehiclePrompt = car == null && nearVehicle != null,
             nearVehicleName = nearVehicle?.spec?.name ?: "",
             nearRepairBay = nearBay,
             activeDriver = progress.selectedDriver,
             districtName = SolanaCityMap.districtName(playerX, playerY),
             timeOfDayLabel = tod,
+            radioStation = radioStation,
+            hasGpsWaypoint = gpsWaypoint != null,
+            gpsDistanceMeters = gpsDist,
             jobTitle = job?.def?.title,
             jobObjective = objectiveText,
             jobTimerSec = job?.timeRemaining?.toInt()?.coerceAtLeast(0) ?: 0,
@@ -1217,7 +1435,8 @@ class GameEngine(
             overlayReward = overlayReward,
             overlayTitle = overlayTitle,
             overlaySubtitle = overlaySubtitle,
-            soundEnabled = progress.soundEnabled
+            soundEnabled = progress.soundEnabled,
+            speedFlashAlpha = speedFlashAlpha
         )
     }
 
@@ -1233,5 +1452,6 @@ class GameEngine(
 
     companion object {
         private val BeachSandColor = Color(0xFFF3D5A5)
+        private val AlertRedColor = Color(0xFFFF4055)
     }
 }

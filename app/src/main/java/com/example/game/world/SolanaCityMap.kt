@@ -7,11 +7,16 @@ import com.example.game.model.Building
 import com.example.game.model.CityRect
 import com.example.game.model.ContractDef
 import com.example.game.model.ContractKind
+import com.example.game.model.NpcEntity
+import com.example.game.model.NpcRole
 import com.example.game.model.PalmTree
 import com.example.game.model.PickupItem
 import com.example.game.model.RepairBay
 import com.example.game.model.RoadStrip
+import com.example.game.model.SpeedTrap
+import com.example.game.model.StreetLamp
 import com.example.game.model.StuntRamp
+import com.example.game.model.TrafficLightNode
 import com.example.game.model.Waypoint
 import com.example.ui.theme.DecoButter
 import com.example.ui.theme.DecoCoral
@@ -271,6 +276,165 @@ object SolanaCityMap {
         RepairBay(2, 1580f, 2510f, 68f, "PAINT & FIX"),
         RepairBay(3, 960f, 650f, 68f, "PAINT & FIX")
     )
+
+    val safehouse = Waypoint(2335f, 1650f)
+
+    val streetLamps: List<StreetLamp> = buildList {
+        // Along Oceanfront Blvd
+        for (i in 0..11) {
+            val y = 300f + i * 240f
+            add(StreetLamp(2106f, y, warm = true))
+            add(StreetLamp(2294f, y + 60f, warm = (i % 2 == 0)))
+        }
+        // Along Sunset Highway
+        for (i in 0..8) {
+            val x = 240f + i * 245f
+            add(StreetLamp(x, 1484f, warm = true))
+            add(StreetLamp(x + 80f, 1676f, warm = false))
+        }
+        // Around Central Park
+        listOf(
+            Pair(1068f, 1068f), Pair(1468f, 1068f),
+            Pair(1068f, 1462f), Pair(1468f, 1462f)
+        ).forEach { (x, y) -> add(StreetLamp(x, y, warm = true)) }
+    }
+
+    val trafficLights: List<TrafficLightNode> = buildList {
+        var idx = 0
+        for (vx in verticalRoadCenters) {
+            for (hy in horizontalRoadCenters) {
+                if (hy == 2820f && vx < 880f) continue
+                add(TrafficLightNode(vx, hy, phaseOffset = (idx++ * 2.1f)))
+            }
+        }
+    }
+
+    val speedTraps: List<SpeedTrap> = listOf(
+        SpeedTrap(0, 2200f, 1060f, "OCEANFRONT NORTH", 65),
+        SpeedTrap(1, 2200f, 2060f, "SOUTH BEACH STRIP", 65),
+        SpeedTrap(2, 1260f, 1580f, "SUNSET STRAIGHT", 72),
+        SpeedTrap(3, 640f, 1580f, "WEST HIGHWAY", 70),
+        SpeedTrap(4, 1580f, 700f, "MIDTOWN CANYON", 68),
+        SpeedTrap(5, 1580f, 2820f, "HARBOR EXPRESS", 65)
+    )
+
+    fun createInitialNpcs(): MutableList<NpcEntity> {
+        val skins = listOf(Color(0xFFF1C6A8), Color(0xFFD69F7E), Color(0xFFB67D56), Color(0xFF7D4E38))
+        val hairs = listOf(Color(0xFF1E1715), Color(0xFF4B2E1E), Color(0xFF8B5E34), Color(0xFFE0B454))
+        val touristShirts = listOf(NeonCoral, ElectricTurquoise, SunsetAmber, IvoryLight, PalmEmerald, DecoLavender)
+        val execShirts = listOf(Color(0xFF283044), Color(0xFF3E4C63), IvoryLight, DecoSlate)
+        val beachShirts = listOf(SunsetPeach, NeonCoral, ElectricTurquoise, DecoButter)
+
+        val list = mutableListOf<NpcEntity>()
+        var id = 1
+        // Sidewalk pedestrians along main boulevards
+        for (i in 0 until 20) {
+            val onOcean = i < 10
+            val baseX = if (onOcean) 2328f else (if (i % 2 == 0) 1490f else 1672f)
+            val baseY = 380f + (i % 10) * 235f
+            val role = when {
+                onOcean && i % 2 == 0 -> NpcRole.TOURIST
+                onOcean -> NpcRole.JOGGER
+                else -> NpcRole.EXECUTIVE
+            }
+            val shirt = when (role) {
+                NpcRole.EXECUTIVE -> execShirts[i % execShirts.size]
+                else -> touristShirts[i % touristShirts.size]
+            }
+            val ty = (baseY + if (i % 2 == 0) 240f else -240f).coerceIn(320f, 2700f)
+            list.add(
+                NpcEntity(
+                    id = id++,
+                    role = role,
+                    x = baseX,
+                    y = baseY,
+                    angle = if (ty > baseY) 1.57f else -1.57f,
+                    speed = if (role == NpcRole.JOGGER) 92f else 54f,
+                    homeX = baseX,
+                    homeY = baseY,
+                    targetX = baseX,
+                    targetY = ty,
+                    walkPhase = i * 0.9f,
+                    shirtColor = shirt,
+                    hairColor = hairs[i % hairs.size],
+                    skinColor = skins[i % skins.size]
+                )
+            )
+        }
+        // Beachgoers lounging & strolling on sand
+        for (i in 0 until 8) {
+            val bx = 2445f + (i % 3) * 52f
+            val by = 460f + i * 265f
+            list.add(
+                NpcEntity(
+                    id = id++,
+                    role = NpcRole.BEACHGOER,
+                    x = bx,
+                    y = by,
+                    angle = 0f,
+                    speed = 38f,
+                    homeX = bx,
+                    homeY = by,
+                    targetX = bx + 40f,
+                    targetY = by + 90f,
+                    walkPhase = i * 1.4f,
+                    shirtColor = beachShirts[i % beachShirts.size],
+                    hairColor = hairs[(i + 1) % hairs.size],
+                    skinColor = skins[(i + 2) % skins.size]
+                )
+            )
+        }
+        // Park strollers
+        for (i in 0 until 5) {
+            val px = parkRect.cx + (i - 2) * 56f
+            val py = parkRect.cy + if (i % 2 == 0) -110f else 110f
+            list.add(
+                NpcEntity(
+                    id = id++,
+                    role = NpcRole.TOURIST,
+                    x = px,
+                    y = py,
+                    angle = 0f,
+                    speed = 46f,
+                    homeX = px,
+                    homeY = py,
+                    targetX = parkRect.cx,
+                    targetY = py,
+                    walkPhase = i * 0.7f,
+                    shirtColor = touristShirts[i % touristShirts.size],
+                    hairColor = hairs[i % hairs.size],
+                    skinColor = skins[i % skins.size]
+                )
+            )
+        }
+        // Patrol foot officers near downtown & marina
+        listOf(
+            Pair(2102f, 1500f),
+            Pair(1490f, 1500f),
+            Pair(880f, 2120f),
+            Pair(1674f, 960f)
+        ).forEachIndexed { idx, (ox, oy) ->
+            list.add(
+                NpcEntity(
+                    id = id++,
+                    role = NpcRole.OFFICER,
+                    x = ox,
+                    y = oy,
+                    angle = 1.57f,
+                    speed = 76f,
+                    homeX = ox,
+                    homeY = oy,
+                    targetX = ox,
+                    targetY = oy + 120f,
+                    walkPhase = idx * 0.5f,
+                    shirtColor = Color(0xFF1D3557),
+                    hairColor = hairs[idx % hairs.size],
+                    skinColor = skins[idx % skins.size]
+                )
+            )
+        }
+        return list
+    }
 
     val spawnPoints = listOf(
         Waypoint(2200f, 1580f), // Oceanfront & Sunset intersection

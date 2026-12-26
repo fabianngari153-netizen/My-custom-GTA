@@ -373,6 +373,74 @@ data class PersistentProgress(
     }
 }
 
+enum class RadioStation(val displayName: String, val genre: String, val accent: Color) {
+    OFF("RADIO OFF", "Ambient City", Color(0xFF7D74A3)),
+    SOLANA_FM("SOLANA FM", "Sunset Synthwave", NeonCoral),
+    PALM_GROOVE("PALM GROOVE", "Coastal Funk", ElectricTurquoise),
+    NIGHT_DRIVE("NIGHT DRIVE", "Midnight Bass", SunsetAmber)
+}
+
+enum class NpcRole {
+    TOURIST,
+    EXECUTIVE,
+    BEACHGOER,
+    JOGGER,
+    OFFICER
+}
+
+data class NpcEntity(
+    val id: Int,
+    val role: NpcRole,
+    var x: Float,
+    var y: Float,
+    var angle: Float,
+    var speed: Float,
+    var homeX: Float,
+    var homeY: Float,
+    var targetX: Float,
+    var targetY: Float,
+    var walkPhase: Float,
+    var shirtColor: Color,
+    var hairColor: Color,
+    var skinColor: Color,
+    var panickedTimer: Float = 0f,
+    var idleTimer: Float = 0f
+)
+
+data class PoliceHelicopter(
+    var active: Boolean = false,
+    var x: Float = 1600f,
+    var y: Float = 1600f,
+    var angle: Float = 0f,
+    var rotorPhase: Float = 0f,
+    var orbitPhase: Float = 0f,
+    var spotlightX: Float = 1600f,
+    var spotlightY: Float = 1600f
+)
+
+@Immutable
+data class StreetLamp(
+    val x: Float,
+    val y: Float,
+    val warm: Boolean = true
+)
+
+@Immutable
+data class TrafficLightNode(
+    val x: Float,
+    val y: Float,
+    val phaseOffset: Float
+)
+
+@Immutable
+data class SpeedTrap(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val name: String,
+    val minMph: Int = 68
+)
+
 @Immutable
 data class HudSnapshot(
     val cash: Int = 850,
@@ -381,16 +449,23 @@ data class HudSnapshot(
     val inVehicle: Boolean = true,
     val vehicleName: String = "SOLANA GT",
     val vehicleHealthRatio: Float = 1f,
+    val playerHealthRatio: Float = 1f,
+    val playerArmorRatio: Float = 1f,
     val nitroRatio: Float = 1f,
     val empReadyRatio: Float = 1f,
+    val smokeReadyRatio: Float = 1f,
     val heatStars: Int = 0,
     val heatCoolingProgress: Float = 0f,
+    val heliActive: Boolean = false,
     val nearVehiclePrompt: Boolean = false,
     val nearVehicleName: String = "",
     val nearRepairBay: Boolean = false,
     val activeDriver: DriverId = DriverId.ELENA,
     val districtName: String = "OCEANFRONT",
     val timeOfDayLabel: String = "SUNSET",
+    val radioStation: RadioStation = RadioStation.SOLANA_FM,
+    val hasGpsWaypoint: Boolean = false,
+    val gpsDistanceMeters: Int = 0,
     val jobTitle: String? = null,
     val jobObjective: String? = null,
     val jobTimerSec: Int = 0,
@@ -401,7 +476,8 @@ data class HudSnapshot(
     val overlayReward: Int = 0,
     val overlayTitle: String = "",
     val overlaySubtitle: String = "",
-    val soundEnabled: Boolean = true
+    val soundEnabled: Boolean = true,
+    val speedFlashAlpha: Float = 0f
 )
 
 val DecoPalette = listOf(DecoCoral, DecoMint, DecoButter, DecoCream, DecoPeach)

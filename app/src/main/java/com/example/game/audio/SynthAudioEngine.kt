@@ -12,6 +12,11 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
+import com.example.game.model.RadioStation
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
 class SynthAudioEngine {
     private val sampleRate = 22050
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -19,8 +24,76 @@ class SynthAudioEngine {
     @Volatile
     var enabled: Boolean = true
 
+    @Volatile
+    var radioStation: RadioStation = RadioStation.OFF
+        private set
+
+    private var radioJob: Job? = null
     private var lastBumpMs = 0L
     private var lastSirenMs = 0L
+    private var lastHornMs = 0L
+
+    fun setRadio(station: RadioStation) {
+        radioStation = station
+        radioJob?.cancel()
+        radioJob = null
+        if (station == RadioStation.OFF) return
+        radioJob = scope.launch {
+            val chords = when (station) {
+                RadioStation.SOLANA_FM -> listOf(
+                    doubleArrayOf(220.0, 261.63, 329.63),
+                    doubleArrayOf(174.61, 220.0, 261.63),
+                    doubleArrayOf(196.0, 246.94, 293.66),
+                    doubleArrayOf(164.81, 196.0, 246.94)
+                )
+                RadioStation.PALM_GROOVE -> listOf(
+                    doubleArrayOf(246.94, 293.66, 369.99),
+                    doubleArrayOf(220.0, 277.18, 329.63),
+                    doubleArrayOf(196.0, 246.94, 329.63),
+                    doubleArrayOf(185.0, 220.0, 277.18)
+                )
+                RadioStation.NIGHT_DRIVE -> listOf(
+                    doubleArrayOf(110.0, 164.81, 220.0),
+                    doubleArrayOf(98.0, 146.83, 196.0),
+                    doubleArrayOf(87.31, 130.81, 174.61),
+                    doubleArrayOf(103.83, 155.56, 207.65)
+                )
+                RadioStation.OFF -> emptyList()
+            }
+            var step = 0
+            val tempoMs = when (station) {
+                RadioStation.PALM_GROOVE -> 560L
+                RadioStation.NIGHT_DRIVE -> 480L
+                else -> 640L
+            }
+            while (isActive) {
+                if (enabled && chords.isNotEmpty()) {
+                    val chord = chords[step % chords.size]
+                    playChord(chord, durSec = tempoMs / 1100.0, volume = 0.055f)
+                    step++
+                }
+                delay(tempoMs)
+            }
+        }
+    }
+
+    fun playHorn() {
+        if (!enabled) return
+        val now = System.currentTimeMillis()
+        if (now - lastHornMs < 350L) return
+        lastHornMs = now
+        playChord(doubleArrayOf(392.0, 493.88), durSec = 0.22, volume = 0.16f)
+    }
+
+    fun playSmoke() {
+        if (!enabled) return
+        playSweep(startHz = 520.0, endHz = 180.0, durationSec = 0.36, volume = 0.18f, noiseMix = 0.72f)
+    }
+
+    fun playSpeedFlash() {
+        if (!enabled) return
+        playToneSequence(listOf(1180.0 to 0.05, 1560.0 to 0.08), volume = 0.18f)
+    }
 
     fun playPickup() {
         if (!enabled) return
@@ -80,6 +153,26 @@ class SynthAudioEngine {
     fun playBusted() {
         if (!enabled) return
         playToneSequence(listOf(330.0 to 0.16, 261.6 to 0.18, 196.0 to 0.28), volume = 0.25f)
+    }
+
+    private fun playChord(freqs: DoubleArray, durSec: Double, volume: Float) {
+        scope.launch {
+            val count = (durSec * sampleRate).toInt()
+            if (count <= 0) return@launch
+            val pcm = ShortArray(count)
+            val norm = volume / freqs.size.coerceAtLeast(1)
+            for (i in 0 until count) {
+                val t = i.toDouble() / sampleRate
+                val p = i.toDouble() / count
+                val env = (1.0 - p * 0.65) * (if (p < 0.06) p / 0.06 else 1.0)
+                var sum = 0.0
+                for (f in freqs) {
+                    sum += sin(2.0 * PI * f * t)
+                }
+                pcm[i] = (sum * norm * env * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            writePcm(pcm)
+        }
     }
 
     private fun playToneSequence(notes: List<Pair<Double, Double>>, volume: Float) {

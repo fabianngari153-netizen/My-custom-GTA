@@ -31,11 +31,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -92,6 +96,7 @@ fun GameHud(
     hud: HudSnapshot,
     frameTick: Long,
     onOpenJobs: () -> Unit,
+    onOpenPhone: () -> Unit,
     onPause: () -> Unit,
     onToggleSound: () -> Unit,
     onSwitchDriver: (DriverId) -> Unit
@@ -133,7 +138,14 @@ fun GameHud(
                         HudBar(
                             ratio = hud.vehicleHealthRatio,
                             color = if (hud.vehicleHealthRatio < 0.35f) AlertRed else PalmEmerald,
-                            label = if (hud.inVehicle) "HP" else "OK",
+                            label = if (hud.inVehicle) "HP" else "HP",
+                            width = 88.dp
+                        )
+                        // Armor bar
+                        HudBar(
+                            ratio = hud.playerArmorRatio,
+                            color = Color(0xFF3E92FF),
+                            label = "AR",
                             width = 88.dp
                         )
                         // Nitro bar
@@ -143,6 +155,14 @@ fun GameHud(
                             label = "N2",
                             width = 88.dp
                         )
+                        if (hud.hasGpsWaypoint) {
+                            Text(
+                                text = "GPS ${hud.gpsDistanceMeters}m",
+                                color = ElectricTurquoise,
+                                fontFamily = MonoFontFamily,
+                                fontSize = 9.sp
+                            )
+                        }
                     }
                 }
             }
@@ -189,6 +209,31 @@ fun GameHud(
                                 .clip(CircleShape)
                                 .border(2.dp, hud.activeDriver.accent, CircleShape)
                         )
+                    }
+
+                    // Phone button (GPS Map + Radio FM + Apps)
+                    Surface(
+                        onClick = onOpenPhone,
+                        shape = RoundedCornerShape(12.dp),
+                        color = TwilightNight.copy(alpha = 0.84f),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .border(1.dp, ElectricTurquoise.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                            .testTag("hud_phone_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.PhoneAndroid, contentDescription = "Phone", tint = ElectricTurquoise, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "PHONE",
+                                color = IvoryLight,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontSize = 10.sp
+                            )
+                        }
                     }
 
                     // Jobs quick button
@@ -293,6 +338,14 @@ fun GameHud(
                                     )
                                 }
                             }
+                            if (hud.heliActive) {
+                                Text(
+                                    text = "AIR PATROL",
+                                    color = AlertRed,
+                                    fontFamily = MonoFontFamily,
+                                    fontSize = 9.sp
+                                )
+                            }
                             if (hud.heatCoolingProgress > 0.05f) {
                                 Text(
                                     text = "COOLING ${((1f - hud.heatCoolingProgress) * 100).toInt()}%",
@@ -302,6 +355,23 @@ fun GameHud(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Active Radio Station Pill
+                Surface(
+                    onClick = onOpenPhone,
+                    shape = RoundedCornerShape(10.dp),
+                    color = TwilightNight.copy(alpha = 0.78f),
+                    modifier = Modifier.border(1.dp, hud.radioStation.accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Radio, contentDescription = null, tint = hud.radioStation.accent, modifier = Modifier.size(12.dp))
+                        Text(hud.radioStation.displayName, color = IvoryLight, fontFamily = MonoFontFamily, fontSize = 9.sp)
                     }
                 }
 
@@ -429,18 +499,34 @@ fun GameHud(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Upper row: Contextual RIDE/EXIT + EMP PULSE
+                // Upper row: Contextual HORN + RIDE/EXIT + SMOKE + EMP PULSE
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (hud.inVehicle) {
+                        Surface(
+                            onClick = { engine.honkHorn() },
+                            shape = CircleShape,
+                            color = TwilightNight.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .border(1.5.dp, SunsetAmber.copy(alpha = 0.75f), CircleShape)
+                                .testTag("action_horn_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.NotificationsActive, contentDescription = "Horn", tint = SunsetAmber, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+
                     if (hud.inVehicle || hud.nearVehiclePrompt) {
                         Surface(
                             onClick = { engine.toggleEnterExitVehicle() },
                             shape = CircleShape,
                             color = if (hud.inVehicle) TwilightNight.copy(alpha = 0.85f) else PalmEmerald,
                             modifier = Modifier
-                                .size(54.dp)
+                                .size(52.dp)
                                 .border(
                                     2.dp,
                                     if (hud.inVehicle) IvoryLight.copy(alpha = 0.55f) else IvoryLight,
@@ -460,7 +546,7 @@ fun GameHud(
                                         stringResource(R.string.action_enter_car)
                                     },
                                     tint = if (hud.inVehicle) IvoryLight else TwilightNight,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Text(
                                     text = if (hud.inVehicle) "EXIT" else "RIDE",
@@ -473,10 +559,24 @@ fun GameHud(
                         }
                     }
 
+                    // Smoke Screen stealth gadget button
+                    CooldownGadgetButton(
+                        label = "SMK",
+                        icon = Icons.Rounded.Cloud,
+                        readyRatio = hud.smokeReadyRatio,
+                        accent = IvoryLight,
+                        onClick = { engine.triggerSmokeScreen() },
+                        modifier = Modifier.testTag("action_smoke_button")
+                    )
+
                     // EMP Pulse ring button
-                    EmpPulseButton(
+                    CooldownGadgetButton(
+                        label = "EMP",
+                        icon = Icons.Rounded.Radar,
                         readyRatio = hud.empReadyRatio,
-                        onClick = { engine.triggerEmpPulse() }
+                        accent = ElectricTurquoise,
+                        onClick = { engine.triggerEmpPulse() },
+                        modifier = Modifier.testTag("action_emp_button")
                     )
                 }
 
@@ -543,18 +643,21 @@ private fun HudBar(ratio: Float, color: Color, label: String, width: Dp) {
 }
 
 @Composable
-private fun EmpPulseButton(
+private fun CooldownGadgetButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     readyRatio: Float,
-    onClick: () -> Unit
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isReady = readyRatio >= 0.99f
     Box(
-        modifier = Modifier
-            .size(54.dp)
+        modifier = modifier
+            .size(52.dp)
             .clip(CircleShape)
             .background(TwilightNight.copy(alpha = 0.86f))
-            .clickable(enabled = isReady, onClick = onClick)
-            .testTag("action_emp_button"),
+            .clickable(enabled = isReady, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
@@ -566,7 +669,7 @@ private fun EmpPulseButton(
                 style = Stroke(width = 5f)
             )
             drawArc(
-                color = if (isReady) ElectricTurquoise else SunsetAmber,
+                color = if (isReady) accent else SunsetAmber,
                 startAngle = -90f,
                 sweepAngle = 360f * readyRatio,
                 useCenter = false,
@@ -575,14 +678,14 @@ private fun EmpPulseButton(
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = Icons.Rounded.Radar,
-                contentDescription = stringResource(R.string.action_emp),
-                tint = if (isReady) ElectricTurquoise else MistLavender.copy(alpha = 0.55f),
-                modifier = Modifier.size(18.dp)
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (isReady) accent else MistLavender.copy(alpha = 0.55f),
+                modifier = Modifier.size(17.dp)
             )
             Text(
-                text = "EMP",
-                color = if (isReady) ElectricTurquoise else MistLavender.copy(alpha = 0.55f),
+                text = label,
+                color = if (isReady) accent else MistLavender.copy(alpha = 0.55f),
                 fontFamily = MonoFontFamily,
                 fontSize = 8.sp
             )

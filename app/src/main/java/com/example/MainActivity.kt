@@ -39,6 +39,7 @@ import com.example.game.ui.ContractsOverlay
 import com.example.game.ui.GameHud
 import com.example.game.ui.GarageScreen
 import com.example.game.ui.OutcomeOverlay
+import com.example.game.ui.PhoneOverlay
 import com.example.game.ui.TitleScreen
 import com.example.game.ui.UpgradeType
 import com.example.ui.theme.SolanaDriftTheme
@@ -86,12 +87,13 @@ private fun SolanaDriftApp() {
 
     var screen by remember { mutableStateOf(GameScreen.TITLE) }
     var showContracts by remember { mutableStateOf(false) }
+    var showPhone by remember { mutableStateOf(false) }
     var frameTick by remember { mutableLongStateOf(0L) }
     var hud by remember { mutableStateOf(engine.hudSnapshot) }
 
     // 60 FPS decoupled fixed-ish game loop when playing
-    LaunchedEffect(screen, showContracts) {
-        if (screen == GameScreen.PLAYING && !showContracts) {
+    LaunchedEffect(screen, showContracts, showPhone) {
+        if (screen == GameScreen.PLAYING && !showContracts && !showPhone) {
             var lastNanos = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
@@ -160,8 +162,9 @@ private fun SolanaDriftApp() {
     }
 
     // Proper BackHandler navigation across screens/overlays
-    BackHandler(enabled = showContracts || screen != GameScreen.TITLE) {
+    BackHandler(enabled = showContracts || showPhone || screen != GameScreen.TITLE) {
         when {
+            showPhone -> showPhone = false
             showContracts -> showContracts = false
             screen == GameScreen.GARAGE -> screen = GameScreen.TITLE
             screen == GameScreen.PLAYING -> {
@@ -223,6 +226,7 @@ private fun SolanaDriftApp() {
                             hud = hud,
                             frameTick = frameTick,
                             onOpenJobs = { showContracts = true },
+                            onOpenPhone = { showPhone = true },
                             onPause = {
                                 engine.togglePause()
                                 hud = engine.hudSnapshot
@@ -237,7 +241,7 @@ private fun SolanaDriftApp() {
                             }
                         )
 
-                        if (hud.overlay != OverlayOutcome.NONE && !showContracts) {
+                        if (hud.overlay != OverlayOutcome.NONE && !showContracts && !showPhone) {
                             OutcomeOverlay(
                                 hud = hud,
                                 onResume = {
@@ -261,6 +265,34 @@ private fun SolanaDriftApp() {
                     }
                 }
             }
+        }
+
+        if (showPhone) {
+            PhoneOverlay(
+                engine = engine,
+                onSetGps = { x, y, label ->
+                    engine.setGpsWaypoint(x, y, label)
+                    hud = engine.hudSnapshot
+                    showPhone = false
+                },
+                onClearGps = {
+                    engine.clearGpsWaypoint()
+                    hud = engine.hudSnapshot
+                },
+                onSelectRadio = { station ->
+                    engine.setRadioStation(station)
+                    hud = engine.hudSnapshot
+                },
+                onOpenJobs = {
+                    showPhone = false
+                    showContracts = true
+                },
+                onOpenGarage = {
+                    showPhone = false
+                    screen = GameScreen.GARAGE
+                },
+                onDismiss = { showPhone = false }
+            )
         }
 
         if (showContracts) {

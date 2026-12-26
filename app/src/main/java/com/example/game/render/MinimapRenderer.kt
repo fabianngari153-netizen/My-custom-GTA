@@ -83,8 +83,19 @@ fun MinimapRadar(
                 drawCircle(PalmEmerald, 2.8f, Offset(bay.x * sx, bay.y * sy))
             }
 
-            // Job target pulsing beacon
+            // Speed traps
+            for (trap in SolanaCityMap.speedTraps) {
+                drawCircle(Color(0xFFFFB830), 2f, Offset(trap.x * sx, trap.y * sy))
+            }
+
+            // Job target / GPS pulsing beacon
             engine.activeJobTarget()?.let { (tx, ty) ->
+                drawLine(
+                    ElectricTurquoise.copy(alpha = 0.55f),
+                    Offset(engine.playerX * sx, engine.playerY * sy),
+                    Offset(tx * sx, ty * sy),
+                    1.5f
+                )
                 val pulse = ((tick % 30L) / 30f)
                 drawCircle(
                     NeonCoral.copy(alpha = 1f - pulse),
@@ -105,6 +116,12 @@ fun MinimapRadar(
                         center = Offset(v.x * sx, v.y * sy)
                     )
                 }
+            }
+
+            // Helicopter blip
+            if (engine.heli.active) {
+                drawCircle(IvoryLight, 4.5f, Offset(engine.heli.x * sx, engine.heli.y * sy), style = Stroke(1.5f))
+                drawCircle(if (flashRed) AlertRed else PatrolBlue, 2.4f, Offset(engine.heli.x * sx, engine.heli.y * sy))
             }
 
             // Player directional arrow
