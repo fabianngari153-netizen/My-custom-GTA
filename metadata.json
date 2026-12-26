@@ -1,0 +1,6 @@
+{
+  "name": "Solana Drift",
+  "description": "Sun-drenched open-world coastal driving, drifting, and heist getaway game set across the neon streets of Solana Bay.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

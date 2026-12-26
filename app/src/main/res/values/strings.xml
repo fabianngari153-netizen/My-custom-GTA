@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Solana Drift</string>
+    <string name="tagline">OPEN-WORLD COASTAL DRIVE</string>
+    <string name="play_free_roam">PLAY</string>
+    <string name="garage_label">GARAGE</string>
+    <string name="contracts_label">JOBS</string>
+    <string name="driver_elena">ELENA</string>
+    <string name="driver_marco">MARCO</string>
+    <string name="action_enter_car">RIDE</string>
+    <string name="action_exit_car">EXIT</string>
+    <string name="action_nitro">NITRO</string>
+    <string name="action_drift">DRIFT</string>
+    <string name="action_emp">PULSE</string>
+    <string name="status_busted">INTERCEPTED</string>
+    <string name="status_wrecked">TOTALED</string>
+    <string name="status_complete">JOB COMPLETE</string>
+    <string name="status_failed">TIME EXPIRED</string>
+    <string name="resume">RESUME</string>
+    <string name="respawn">ROLL OUT</string>
+    <string name="home">MENU</string>
+    <string name="pause">PAUSE</string>
+    <string name="sound_on">SFX ON</string>
+    <string name="sound_off">SFX OFF</string>
+    <string name="cd_minimap">City radar minimap</string>
+    <string name="cd_hero_art">Solana Bay sunset boulevard illustration</string>
+    <string name="cd_garage_banner">Solana Bay Art Deco coastal garage</string>
+    <string name="cd_avatar_elena">Elena driver portrait</string>
+    <string name="cd_avatar_marco">Marco driver portrait</string>
+    <string name="cd_pause_button">Pause game</string>
+    <string name="cd_sound_toggle">Toggle sound effects</string>
+    <string name="cd_close_button">Close</string>
+</resources>
